@@ -221,3 +221,33 @@ describe('proxy session handling', () => {
     vi.unstubAllEnvs();
   });
 });
+
+describe('proxy TCMS ingest exemption', () => {
+  beforeEach(() => {
+    protectMock.mockReset();
+    decryptMock.mockReset();
+    nextMock.mockReset();
+    redirectMock.mockReset();
+  });
+
+  test('lets the sessionless ingest route through before session and Arcjet bot checks', async () => {
+    nextMock.mockReturnValue('next');
+
+    const result = await proxy(createRequest('/api/tcms/ingest') as never);
+
+    expect(result).toBe('next');
+    expect(protectMock).not.toHaveBeenCalled();
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  test('does not exempt look-alike paths', async () => {
+    protectMock.mockResolvedValue({ isDenied: () => false });
+    redirectMock.mockReturnValue('redirect');
+
+    const result = await proxy(
+      createRequest('/api/tcms/ingest-other') as never
+    );
+
+    expect(result).toBe('redirect');
+  });
+});
