@@ -2,9 +2,19 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const SECRET = 'route-test-secret-0123456789';
 
-const { protectMock, ingestAttendanceMock, touchMock } = vi.hoisted(() => ({
+const {
+  protectMock,
+  ingestAttendanceMock,
+  ingestProfilesMock,
+  unmarkMock,
+  sendMock,
+  touchMock,
+} = vi.hoisted(() => ({
   protectMock: vi.fn(),
   ingestAttendanceMock: vi.fn(),
+  ingestProfilesMock: vi.fn(),
+  unmarkMock: vi.fn(),
+  sendMock: vi.fn(),
   touchMock: vi.fn(),
 }));
 
@@ -20,14 +30,14 @@ vi.mock('@/features/attendance/services/arcjet', () => ({
 }));
 vi.mock('@/features/attendance/services/ingest', () => ({
   ingestAttendance: ingestAttendanceMock,
-  ingestProfiles: vi.fn(),
-  markProfilesNotified: vi.fn(),
+  ingestProfiles: ingestProfilesMock,
+  unmarkProfilesNotified: unmarkMock,
   touchSyncState: touchMock,
 }));
 vi.mock('@/features/attendance/utils/cache', () => ({
   revalidateAttendanceTag: vi.fn(),
 }));
-vi.mock('@/inngest/client', () => ({ inngest: { send: vi.fn() } }));
+vi.mock('@/inngest/client', () => ({ inngest: { send: sendMock } }));
 
 import { POST } from '@/app/api/tcms/ingest/route';
 import { signTcmsBody } from '@/features/attendance/utils/hmac';
@@ -103,6 +113,24 @@ describe('POST /api/tcms/ingest', () => {
     const body = JSON.stringify({ type: 'attendance', rows: [{ userid: '' }] });
     const res = await POST(signed(body));
     expect(res.status).toBe(400);
+  });
+
+  test('releases notified profiles when the HR event cannot be queued', async () => {
+    ingestProfilesMock.mockResolvedValue({
+      ok: true,
+      upserted: 1,
+      markedMissing: 0,
+      toNotify: ['900000001'],
+    });
+    sendMock.mockRejectedValue(new Error('inngest down'));
+    const body = JSON.stringify({
+      type: 'profiles',
+      rows: [{ userid: '900000001' }],
+    });
+
+    await expect(POST(signed(body))).rejects.toThrow('inngest down');
+    expect(unmarkMock).toHaveBeenCalledWith({}, ['900000001']);
+    expect(touchMock).not.toHaveBeenCalled();
   });
 
   test('returns 429 when rate limited', async () => {

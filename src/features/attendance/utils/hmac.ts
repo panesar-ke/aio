@@ -3,10 +3,13 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export const MAX_CLOCK_SKEW_SECONDS = 300;
 
 export type TcmsAuthResult =
-  | { ok: true }
-  | { ok: false; reason: 'stale_timestamp' | 'unauthorized' };
+  { ok: true } | { ok: false; reason: 'stale_timestamp' | 'unauthorized' };
 
-export function signTcmsBody(secret: string, timestamp: string, rawBody: string) {
+export function signTcmsBody(
+  secret: string,
+  timestamp: string,
+  rawBody: string,
+) {
   return createHmac('sha256', secret)
     .update(`${timestamp}.${rawBody}`)
     .digest('hex');
@@ -16,7 +19,9 @@ function signatureMatches(expectedHex: string, providedHex: string) {
   if (!/^[0-9a-f]{64}$/i.test(providedHex)) return false;
   const expected = Buffer.from(expectedHex, 'hex');
   const provided = Buffer.from(providedHex, 'hex');
-  return expected.length === provided.length && timingSafeEqual(expected, provided);
+  return (
+    expected.length === provided.length && timingSafeEqual(expected, provided)
+  );
 }
 
 /**

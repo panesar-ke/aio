@@ -62,11 +62,19 @@ export function TcmsUsersPage({
   employeesWithoutId: Array<EmployeeWithoutAttendanceId>;
 }) {
   const [activeOnly, setActiveOnly] = useState(true);
-  const exportUsers = useExportExcel('tcms-users-without-employee.csv');
-  const exportEmployees = useExportExcel('employees-without-attendance-id.csv');
+  const exportUsers = useExportExcel('tcms-users-without-employee.csv', {
+    escapeFormulas: true,
+  });
+  const exportEmployees = useExportExcel(
+    'employees-without-attendance-id.csv',
+    {
+      escapeFormulas: true,
+    },
+  );
 
   const visibleUsers = useMemo(
-    () => (activeOnly ? unlinkedUsers.filter(u => u.isActive) : unlinkedUsers),
+    () =>
+      activeOnly ? unlinkedUsers.filter((u) => u.isActive) : unlinkedUsers,
     [activeOnly, unlinkedUsers],
   );
 
@@ -87,16 +95,17 @@ export function TcmsUsersPage({
               <Checkbox
                 id='active-only'
                 checked={activeOnly}
-                onCheckedChange={value => setActiveOnly(value === true)}
+                onCheckedChange={(value) => setActiveOnly(value === true)}
               />
               <Label htmlFor='active-only'>Active only</Label>
             </div>
             <Button
               variant='outline'
               size='sm'
+              disabled={visibleUsers.length === 0}
               onClick={() =>
                 exportUsers(
-                  visibleUsers.map(u => ({
+                  visibleUsers.map((u) => ({
                     'TCMS ID': u.tcmsUserId,
                     Name: u.name,
                     Active: u.isActive ? 'Yes' : 'No',
@@ -121,9 +130,10 @@ export function TcmsUsersPage({
           <Button
             variant='outline'
             size='sm'
+            disabled={employeesWithoutId.length === 0}
             onClick={() =>
               exportEmployees(
-                employeesWithoutId.map(e => ({
+                employeesWithoutId.map((e) => ({
                   'Employee No': e.id,
                   Employee: e.name,
                   'Payroll No': e.payrollNo ?? '',
@@ -137,7 +147,11 @@ export function TcmsUsersPage({
             <DownloadIcon /> Export CSV
           </Button>
         </div>
-        <DataTable columns={employeeColumns} data={employeesWithoutId} denseCell />
+        <DataTable
+          columns={employeeColumns}
+          data={employeesWithoutId}
+          denseCell
+        />
       </section>
     </div>
   );

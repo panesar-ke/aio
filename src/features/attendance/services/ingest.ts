@@ -22,7 +22,7 @@ type Database = typeof db;
 const excluded = (column: PgColumn) => sql.raw(`excluded."${column.name}"`);
 
 function dedupeLastWins<T>(items: Array<T>, keyOf: (item: T) => string) {
-  return Array.from(new Map(items.map(item => [keyOf(item), item])).values());
+  return Array.from(new Map(items.map((item) => [keyOf(item), item])).values());
 }
 
 export type AttendanceIngestResult = { upserted: number; deleted: number };
@@ -38,21 +38,22 @@ export async function ingestAttendance(
 ): Promise<AttendanceIngestResult> {
   const rows = dedupeLastWins(
     payload.rows,
-    r => `${r.userid}|${r.date}|${r.shiftNo}`,
+    (r) => `${r.userid}|${r.date}|${r.shiftNo}`,
   );
   const deletions = dedupeLastWins(
     payload.deletions,
-    d => `${d.userid}|${d.date}|${d.shiftNo}`,
+    (d) => `${d.userid}|${d.date}|${d.shiftNo}`,
   );
 
-  return client.transaction(async tx => {
+  return client.transaction(async (tx) => {
     const t = tcmsAttendance;
 
     let deleted = 0;
     if (deletions.length > 0) {
       const keys = sql.join(
         deletions.map(
-          d => sql`(${d.userid}::text, ${d.date}::date, ${d.shiftNo}::integer)`,
+          (d) =>
+            sql`(${d.userid}::text, ${d.date}::date, ${d.shiftNo}::integer)`,
         ),
         sql`, `,
       );
@@ -73,7 +74,7 @@ export async function ingestAttendance(
       await tx
         .insert(t)
         .values(
-          rows.map(r => ({
+          rows.map((r) => ({
             tcmsUserId: r.userid,
             workDate: r.date,
             shiftNo: r.shiftNo,
@@ -100,6 +101,15 @@ export async function ingestAttendance(
         )
         .onConflictDoUpdate({
           target: [t.tcmsUserId, t.workDate, t.shiftNo],
+          // Skip stale replays: a delayed older batch must not revert newer data
+          // or revive a row that was deleted after that version. Rows without
+          // timestamps are always applied.
+          setWhere: sql`(
+            ${t.sourceUpdatedAt} is null
+            or excluded.source_updated_at is null
+            or excluded.source_updated_at > ${t.sourceUpdatedAt}
+            or (${t.deletedAt} is null and excluded.source_updated_at = ${t.sourceUpdatedAt})
+          )`,
           set: {
             sourceRowId: excluded(t.sourceRowId),
             dayType: excluded(t.dayType),
@@ -157,14 +167,18 @@ export async function ingestProfiles(
   client: Database,
   payload: ProfilesPayload,
 ): Promise<ProfilesIngestResult> {
-  const rows = dedupeLastWins(payload.rows, r => r.userid);
+  const rows = dedupeLastWins(payload.rows, (r) => r.userid);
   const p = tcmsUserProfile;
 
-  return client.transaction(async tx => {
+  return client.transaction(async (tx) => {
     const [{ known }] = await tx
       .select({ known: count() })
       .from(p)
       .where(isNull(p.missingFromSourceAt));
+    const [{ total }] = await tx.select({ total: count() }).from(p);
+    // `initialLoad` is only honoured on an empty roster, so a stale script
+    // default cannot silence HR notifications for an established system.
+    const isInitialLoad = payload.initialLoad && total === 0;
 
     if (rows.length === 0) {
       return {
@@ -178,7 +192,7 @@ export async function ingestProfiles(
     await tx
       .insert(p)
       .values(
-        rows.map(r => ({
+        rows.map((r) => ({
           tcmsUserId: r.userid,
           tcmsAutoNo: r.autoNo,
           firstName: r.name,
@@ -222,7 +236,7 @@ export async function ingestProfiles(
       .returning({ id: p.id });
 
     let toNotify: Array<string> = [];
-    if (payload.initialLoad) {
+    if (isInitialLoad) {
       await tx
         .update(p)
         .set({ hrNotifiedAt: sql`now()` })
@@ -236,11 +250,20 @@ export async function ingestProfiles(
             isNull(p.hrNotifiedAt),
             isNull(p.missingFromSourceAt),
             isActiveTcmsUser(),
-            sql`NOT EXISTS (SELECT 1 FROM ${employees} WHERE ${employees.attendanceId} = ${p.tcmsUserIdNum})`,
+            sql`NOT EXISTS (SELECT 1 FROM ${employees} WHERE ${employees.attendanceId} = ${p.tcmsUserIdNum} AND ${employees.isDeleted} = false)`,
           ),
         )
         .orderBy(p.tcmsUserId);
-      toNotify = unlinked.map(u => u.tcmsUserId);
+      toNotify = unlinked.map((u) => u.tcmsUserId);
+
+      // Stamp in the same transaction so a failure after the event is queued
+      // cannot cause a second, overlapping notification.
+      if (toNotify.length > 0) {
+        await tx
+          .update(p)
+          .set({ hrNotifiedAt: sql`now()` })
+          .where(inArray(p.tcmsUserId, toNotify));
+      }
     }
 
     return {
@@ -252,21 +275,16 @@ export async function ingestProfiles(
   });
 }
 
-/** Called after the HR event has been accepted by Inngest. */
-export async function markProfilesNotified(
+/** Compensates for ingestProfiles when the HR event could not be queued. */
+export async function unmarkProfilesNotified(
   client: Database,
   tcmsUserIds: Array<string>,
 ) {
   if (tcmsUserIds.length === 0) return;
   await client
     .update(tcmsUserProfile)
-    .set({ hrNotifiedAt: sql`now()` })
-    .where(
-      and(
-        inArray(tcmsUserProfile.tcmsUserId, tcmsUserIds),
-        isNull(tcmsUserProfile.hrNotifiedAt),
-      ),
-    );
+    .set({ hrNotifiedAt: null })
+    .where(inArray(tcmsUserProfile.tcmsUserId, tcmsUserIds));
 }
 
 export type SyncKind = 'profiles' | 'attendance' | 'heartbeat' | 'contact';

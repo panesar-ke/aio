@@ -7,8 +7,8 @@ import { tcmsIngestArcjet } from '@/features/attendance/services/arcjet';
 import {
   ingestAttendance,
   ingestProfiles,
-  markProfilesNotified,
   touchSyncState,
+  unmarkProfilesNotified,
 } from '@/features/attendance/services/ingest';
 import { revalidateAttendanceTag } from '@/features/attendance/utils/cache';
 import { verifyTcmsRequest } from '@/features/attendance/utils/hmac';
@@ -46,8 +46,9 @@ export async function POST(req: NextRequest) {
   if (declaredLength > MAX_BODY_BYTES) {
     return NextResponse.json({ error: 'payload_too_large' }, { status: 413 });
   }
-  const rawBody = await req.text();
-  if (Buffer.byteLength(rawBody) > MAX_BODY_BYTES) {
+  // Content-Length can be absent or wrong, so the cap is enforced while reading.
+  const rawBody = await readBodyWithLimit(req, MAX_BODY_BYTES);
+  if (rawBody === null) {
     return NextResponse.json({ error: 'payload_too_large' }, { status: 413 });
   }
 
@@ -83,7 +84,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error: 'invalid_payload',
-        issues: parsed.error.issues.slice(0, 10).map(issue => ({
+        issues: parsed.error.issues.slice(0, 10).map((issue) => ({
           path: issue.path.join('.'),
           message: issue.message,
         })),
@@ -116,15 +117,20 @@ export async function POST(req: NextRequest) {
     upserted = result.upserted;
 
     if (result.toNotify.length > 0) {
-      // Deterministic id: Inngest drops a duplicate if marking below fails
-      // and the next snapshot re-selects the same set.
-      await inngest.send(
-        tcmsProfilesUnlinkedEvent.create(
-          { count: result.toNotify.length, tcmsUserIds: result.toNotify },
-          { id: unlinkedEventId(result.toNotify) },
-        ),
-      );
-      await markProfilesNotified(db, result.toNotify);
+      // The profiles are already stamped notified (same transaction as the
+      // selection), so a retry cannot re-notify. If the event cannot be queued,
+      // release them so the next snapshot picks them up again.
+      try {
+        await inngest.send(
+          tcmsProfilesUnlinkedEvent.create(
+            { count: result.toNotify.length, tcmsUserIds: result.toNotify },
+            { id: unlinkedEventId(result.toNotify) },
+          ),
+        );
+      } catch (error) {
+        await unmarkProfilesNotified(db, result.toNotify);
+        throw error;
+      }
     }
   }
 
@@ -136,6 +142,31 @@ export async function POST(req: NextRequest) {
 }
 
 function unlinkedEventId(tcmsUserIds: Array<string>) {
-  const digest = createHash('sha256').update(tcmsUserIds.join(',')).digest('hex');
+  const digest = createHash('sha256')
+    .update(tcmsUserIds.join(','))
+    .digest('hex');
   return `tcms-unlinked:${digest.slice(0, 32)}`;
+}
+
+/**
+ * Reads the request body, stopping as soon as it exceeds `maxBytes`.
+ * Returns null when the limit is exceeded.
+ */
+async function readBodyWithLimit(req: Request, maxBytes: number) {
+  const reader = req.body?.getReader();
+  if (!reader) return '';
+
+  const chunks: Array<Uint8Array> = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
 }

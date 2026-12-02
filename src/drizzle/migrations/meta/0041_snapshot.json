@@ -10028,7 +10028,7 @@
           "primaryKey": false,
           "notNull": false,
           "generated": {
-            "as": "CASE WHEN tcms_user_id ~ '^[0-9]{1,9}$' THEN tcms_user_id::integer END",
+            "as": "CASE WHEN tcms_user_id ~ '^[0-9]{1,18}$' THEN CASE WHEN tcms_user_id::bigint <= 2147483647 THEN tcms_user_id::integer END END",
             "type": "stored"
           }
         },

@@ -24,7 +24,8 @@ export const tcmsUserProfile = pgTable(
     tcmsUserId: text('tcms_user_id').notNull().unique(),
     // Numeric view of the id, for joining employees.attendance_id.
     tcmsUserIdNum: integer('tcms_user_id_num').generatedAlwaysAs(
-      sql`CASE WHEN tcms_user_id ~ '^[0-9]{1,9}$' THEN tcms_user_id::integer END`,
+      // Nested CASE guarantees the bigint cast only runs on all-digit values.
+      sql`CASE WHEN tcms_user_id ~ '^[0-9]{1,18}$' THEN CASE WHEN tcms_user_id::bigint <= 2147483647 THEN tcms_user_id::integer END END`,
     ),
     tcmsAutoNo: integer('tcms_auto_no'),
     firstName: text('first_name'),
@@ -37,7 +38,7 @@ export const tcmsUserProfile = pgTable(
     missingFromSourceAt: tz('missing_from_source_at'),
     hrNotifiedAt: tz('hr_notified_at'),
   },
-  t => [index('tcms_user_profile_id_num_idx').on(t.tcmsUserIdNum)],
+  (t) => [index('tcms_user_profile_id_num_idx').on(t.tcmsUserIdNum)],
 );
 
 /** Daily attendance sheet rows. No foreign keys on purpose. */
@@ -73,7 +74,7 @@ export const tcmsAttendance = pgTable(
     firstIngestedAt: tz('first_ingested_at').defaultNow().notNull(),
     lastIngestedAt: tz('last_ingested_at').notNull(),
   },
-  t => [
+  (t) => [
     uniqueIndex('tcms_attendance_user_date_shift_idx').on(
       t.tcmsUserId,
       t.workDate,
@@ -98,7 +99,8 @@ export const tcmsSyncState = pgTable('tcms_sync_state', {
 export const isActiveTcmsUser = () =>
   or(
     isNull(tcmsUserProfile.suspendedDate),
-    sql`${tcmsUserProfile.suspendedDate} > CURRENT_DATE`,
+    // TCMS dates are Nairobi-local; the database session runs in UTC.
+    sql`${tcmsUserProfile.suspendedDate} > (now() at time zone 'Africa/Nairobi')::date`,
   )!;
 
 /** "Live attendance" excludes soft-deleted rows. Use this in every query. */

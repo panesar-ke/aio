@@ -1,6 +1,6 @@
 # TCMS attendance ingest: web app side, implementation report
 
-Branch: `feat/attendance`. Date: 2026-12-02. Nothing has been committed.
+Branch: `feat/attendance`. PR: #141. Last updated after the code review and CodeRabbit follow-up (section 8).
 
 ## 1. Summary
 
@@ -14,7 +14,7 @@ The receiving side of the TCMS attendance sync is built:
 
 Typecheck is clean and the full suite passes (435 passed, 16 skipped). The 16 skipped tests are the database integration tests, which only run when `TCMS_TEST_DATABASE_URL` is set.
 
-**Not done:** the run against a temporary Neon branch. Neon CLI was not signed in and no API key was available. As a result, the ingest handlers have never executed against a real database. See section 6.
+**Database verification:** the 19 integration tests have been run on Neon (PostgreSQL 18.7) over a direct connection, using session-local `TEMP` tables created from migration 0041, so nothing persisted. A proper temporary Neon branch has still not been created (Neon CLI was not signed in). See sections 6 and 8.
 
 ## 2. What was built
 
@@ -40,6 +40,7 @@ Order of operations:
 4. **HMAC auth** (`utils/hmac.ts`):
    - It computes HMAC-SHA256 over `${timestamp}.${rawBody}`.
    - It compares with `timingSafeEqual` on equal-length buffers.
+   - The body is read in a streaming loop that stops at 2 MB, so the cap holds even without `Content-Length`.
    - It accepts `TCMS_INGEST_SECRET` or `TCMS_INGEST_SECRET_PREVIOUS`.
    - A skew over 300 s returns 401 `{ error: 'stale_timestamp', serverTime }`.
    - Any other failure returns a generic 401.
@@ -47,7 +48,7 @@ Order of operations:
 6. **Handler by type**, then `tcms_sync_state` is updated (`lastContactAt` always, the type-specific timestamp, `staleAlertedAt = null`), then the cache tag is revalidated.
 7. **Response:** `{ ok: true, upserted, deleted }`.
 
-Handlers (`services/ingest.ts`):
+Handlers (`services/ingest.ts`, see section 8 for later changes):
 
 - **Attendance** runs in one transaction.
   - Deletions are applied first, as a soft delete (`deleted_at = now()`) on rows that are still live.
@@ -134,17 +135,17 @@ The only things run against the `DATABASE_URL` database were the read-only `SELE
 
 ## 5. Deviations from the brief and judgement calls
 
-1. **`dynamic = 'force-dynamic'` omitted.** `cacheComponents` is on, and Next 16 removes that segment config. It would break the build, and a POST handler is never cached anyway. `runtime = 'nodejs'` is kept.
+1. **No route segment config.** `cacheComponents` is on, and Next 16 rejects both `dynamic` and `runtime` there (the second was found by the Vercel build). Route handlers run on Node.js by default and a POST handler is never cached.
 2. **Secret is optional in the env schema.** The app boots without it and the route fails closed with 503. It must be set in Vercel before the script can authenticate.
 3. **Undersized snapshot behaviour.** For a snapshot under 50%, the present rows are still upserted (they are real). Marking missing and HR notification are skipped, and the response is 422. An empty payload writes nothing and also returns 422. `lastContactAt` is still refreshed in both cases.
-4. **Notification ordering.** The Inngest event is sent first, with a deterministic id derived from a hash of the user ids. `hr_notified_at` is set afterwards. If marking fails, the next snapshot re-selects the same set and Inngest drops the duplicate event. If the send fails, the route returns 500 and the script retries.
+4. **Notification ordering.** Profiles are stamped `hr_notified_at` in the same transaction that selects them, and the Inngest event is sent after commit. If the send fails, the stamp is released (`unmarkProfilesNotified`) and the route returns 500 so the script retries. The event id is still a hash of the user ids as a second line of defence.
 5. **Which rights were used.** An `hr:admin` right exists, so recipients and page access use it. The admin user types are included because they hold every right.
 6. **Out-of-range values return 400.** Values that Postgres would reject (hours outside ±99.99) are refused up front, with the issues in the response body. Otherwise one bad row would fail the whole transaction with a 500. The script should log that body.
 7. **Optional per-item sidebar permissions** were added so HR standard users do not see an admin-only link.
 
 ## 6. Open items
 
-1. **Neon branch run (required).** Sign in with `! pnpm dlx neonctl auth`, or supply an API key. Then:
+1. **Neon branch run (recommended).** The DB tests already ran against Neon with `TCMS_TEST_USE_TEMP_TABLES=1` (direct, non-pooler URL). A real branch would additionally exercise the migration itself: Sign in with `! pnpm dlx neonctl auth`, or supply an API key. Then:
    - create a temporary branch
    - apply migration 0041 to it
    - run `TCMS_TEST_DATABASE_URL=<branch url> pnpm vitest run src/features/attendance`
@@ -167,3 +168,28 @@ The only things run against the `DATABASE_URL` database were the read-only `SELE
 - **Checks and linting:**
   - Throwaway scripts used for SQL and database checks were deleted afterwards.
   - `eslint --fix` ran only on the files I created or changed.
+
+## 8. Review follow-up (code review and CodeRabbit on PR #141)
+
+Fixed:
+
+- **Bounded body read** (CodeRabbit): `readBodyWithLimit` counts bytes while streaming and returns 413 as soon as 2 MB is exceeded.
+- **Ten-digit attendance IDs** (CodeRabbit): the generated column now maps any all-digit id up to 2147483647 (nested `CASE`, bigint cast only on digit strings) and gives null above that. Migration 0041 and its snapshot were edited in place because the migration had not been applied through Drizzle; `db:generate` reports no drift.
+- **Soft-deleted employees** (both): the HR-notification query and the unlinked-users list ignore employees with `is_deleted = true`.
+- **CSV exports** (CodeRabbit): formula escaping is an opt-in option on `useExportExcel` (on for both exports here; other exports are unchanged), and an empty dataset disables its button. The hook also no longer throws on empty data.
+- **Time zone** (review): the active check compares against `(now() at time zone 'Africa/Nairobi')::date`.
+- **`initialLoad`** (review): honoured only when the roster table is empty.
+- **Stale replays** (review): the attendance upsert is skipped when the incoming `source_updated_at` is older than the stored one, and a soft-deleted row is only revived by a strictly newer version. Rows without timestamps are always applied.
+- **Duplicate HR notification** (review): see decision 4 above.
+- **Formatting** (review): Prettier applied to the new files.
+
+Deliberately left as specified:
+
+- A roster that really shrinks by more than 50% is rejected with 422, per the brief. Such a snapshot still counts as contact, so the stale-sync alert will not fire. The script should log 422 bodies.
+- This report stays in `docs/` at the author's request.
+
+Test additions: ten-digit and out-of-range ids, stale replay and deletion, `initialLoad` on an established roster, unmark/re-notify, and a route test for the release-on-send-failure path. Result: 19/19 integration tests pass on Neon, and the unit suite is 436 passed.
+
+### Incident note
+
+While adding the integration-test shortcut, a first attempt used the pooled `DATABASE_URL`. Behind a transaction pooler, "session-local" statements can run on different backend connections, so they could have reached real tables. The three public `tcms_*` tables exist on that database (not created by this work; migration 0041 is not recorded in `drizzle.__drizzle_migrations`). They were checked afterwards: all empty, with no test-shaped rows. The shortcut now refuses pooler URLs and aborts unless unqualified table names resolve to the temp tables. Some leftover temp relations may sit on pooled backend connections until those recycle; they are harmless.

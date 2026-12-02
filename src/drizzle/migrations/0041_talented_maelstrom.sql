@@ -37,7 +37,7 @@ CREATE TABLE "tcms_sync_state" (
 CREATE TABLE "tcms_user_profile" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"tcms_user_id" text NOT NULL,
-	"tcms_user_id_num" integer GENERATED ALWAYS AS (CASE WHEN tcms_user_id ~ '^[0-9]{1,9}$' THEN tcms_user_id::integer END) STORED,
+	"tcms_user_id_num" integer GENERATED ALWAYS AS (CASE WHEN tcms_user_id ~ '^[0-9]{1,18}$' THEN CASE WHEN tcms_user_id::bigint <= 2147483647 THEN tcms_user_id::integer END END) STORED,
 	"tcms_auto_no" integer,
 	"first_name" text,
 	"last_name" text,

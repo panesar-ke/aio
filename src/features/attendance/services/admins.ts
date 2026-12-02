@@ -27,5 +27,5 @@ export async function getTcmsAdminUserIds(): Promise<Array<string>> {
       ),
     );
 
-  return rows.map(row => row.id);
+  return rows.map((row) => row.id);
 }

@@ -27,7 +27,7 @@ export const notifyUnlinkedTcmsUsers = inngest.createFunction(
       // eventId is derived from the (deterministic) Inngest event id, so a
       // retry of this step inserts nothing twice.
       await createNotifications(
-        adminIds.map(userId => ({
+        adminIds.map((userId) => ({
           userId,
           title: 'New TCMS users need linking',
           message: `${count} new TCMS ${noun} no employee record. Review them and set the attendance ID on the matching employee.`,
@@ -90,7 +90,7 @@ export const checkTcmsSyncFreshness = inngest.createFunction(
     await step.run('notify-admins', async () => {
       const adminIds = await getTcmsAdminUserIds();
       await createNotifications(
-        adminIds.map(userId => ({
+        adminIds.map((userId) => ({
           userId,
           title: 'TCMS sync is not reporting',
           message: `TCMS sync has not reported in ${check.hours} hours. Check the sync script on the TCMS server.`,

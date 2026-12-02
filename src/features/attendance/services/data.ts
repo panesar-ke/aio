@@ -44,13 +44,18 @@ export async function getUnlinkedTcmsUsers() {
         db
           .select({ one: sql`1` })
           .from(employees)
-          .where(eq(employees.attendanceId, p.tcmsUserIdNum)),
+          .where(
+            and(
+              eq(employees.attendanceId, p.tcmsUserIdNum),
+              eq(employees.isDeleted, false),
+            ),
+          ),
       ),
     )
     .orderBy(p.tcmsUserId);
 
   // Coerce explicitly: raw driver values, not typed ones.
-  return rows.map(row => ({
+  return rows.map((row) => ({
     tcmsUserId: row.tcmsUserId,
     name: [row.firstName, row.lastName].filter(Boolean).join(' ') || '-',
     isActive: row.isActive === true,
@@ -88,7 +93,7 @@ export async function getEmployeesWithoutAttendanceId() {
     )
     .orderBy(employees.surname, employees.otherNames);
 
-  return rows.map(row => ({
+  return rows.map((row) => ({
     id: row.id,
     name: `${row.otherNames} ${row.surname}`.trim(),
     payrollNo: row.payrollNo ?? null,
