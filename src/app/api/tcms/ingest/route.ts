@@ -19,9 +19,9 @@ import {
 import { inngest } from '@/inngest/client';
 import { tcmsProfilesUnlinkedEvent } from '@/inngest/events';
 
-// `dynamic = 'force-dynamic'` is removed under cacheComponents (Next 16); a
-// POST handler is never cached, so nothing is lost.
-export const runtime = 'nodejs';
+// No route segment config here: `dynamic` and `runtime` are both rejected under
+// cacheComponents (Next 16). Route handlers run on Node.js by default, and a
+// POST handler is never cached.
 
 const unauthorized = () =>
   NextResponse.json({ error: 'unauthorized' }, { status: 401 });
