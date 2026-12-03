@@ -55,7 +55,11 @@ async function getValidatedSession(
 export default async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
 
-  if (path.startsWith('/api/inngest') || path.startsWith('/api/cron')) {
+  if (
+    path.startsWith('/api/inngest') ||
+    path.startsWith('/api/cron') ||
+    path === '/api/tcms/ingest'
+  ) {
     return NextResponse.next();
   }
 

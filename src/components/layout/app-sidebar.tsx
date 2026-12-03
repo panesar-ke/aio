@@ -22,6 +22,7 @@ import {
   TabletSmartphoneIcon,
   Users2,
   Users2Icon,
+  UserSearchIcon,
   UsersIcon,
   WarehouseIcon,
   WrenchIcon,
@@ -51,7 +52,14 @@ export async function AppSidebar({
   const permissions = await getCurrentUserPermissions();
   const navItems = NAV_ITEMS.filter((item) =>
     item.permissions.some((permission) => permissions.has(permission)),
-  );
+  ).map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) =>
+        !item.permissions ||
+        item.permissions.some((permission) => permissions.has(permission)),
+    ),
+  }));
   return (
     <Sidebar collapsible='icon' {...props}>
       <SidebarHeader>
@@ -95,6 +103,8 @@ type NavItem = {
     icon: LucideIcon;
     label: string;
     href: Route;
+    /** When set, the item shows only for users holding one of these. */
+    permissions?: Array<Permission>;
   }>;
   permissions: Array<Permission>;
 };
@@ -211,6 +221,12 @@ const NAV_ITEMS: Array<NavItem> = [
         label: 'Leave Management',
         href: '/human-resources/leave-management',
         icon: ListCheckIcon,
+      },
+      {
+        label: 'TCMS Users',
+        href: '/admin/tcms-users',
+        icon: UserSearchIcon,
+        permissions: ['hr:admin'],
       },
     ],
   },

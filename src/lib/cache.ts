@@ -1,3 +1,4 @@
+import type { AttendanceCacheTag } from '@/features/attendance/utils/cache';
 import type { ProcurementCacheTag } from '@/features/procurement/utils/procurement.types';
 import type { CNCCacheTag } from '@/features/production/cnc/utils/cnc.types';
 import type { StoreCacheTags } from '@/features/store/utils/store.types';
@@ -8,6 +9,7 @@ import { type SalesCacheTag } from '@/features/sales/utils/sales.types';
 type CacheTag =
   | ProcurementCacheTag
   | AdminCacheTag
+  | AttendanceCacheTag
   | StoreCacheTags
   | CNCCacheTag
   | SalesCacheTag;

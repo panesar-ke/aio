@@ -40,3 +40,12 @@ export const storeProductDeactivationEvent = eventType(
     schema: staticSchema<StoreProductDeactivationEventData>(),
   },
 );
+
+type TcmsProfilesUnlinkedEventData = {
+  count: number;
+  tcmsUserIds: Array<string>;
+};
+
+export const tcmsProfilesUnlinkedEvent = eventType('tcms/profiles.unlinked', {
+  schema: staticSchema<TcmsProfilesUnlinkedEventData>(),
+});

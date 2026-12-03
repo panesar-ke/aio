@@ -19,6 +19,10 @@ export const env = createEnv({
     APP_URL: z.url(),
     SUPPORT_EMAIL: z.email().default('support@panesar.co.ke'),
     PASSWORD_POLICY_DEADLINE: z.iso.datetime().optional(),
+    // Optional so the app still boots before the secret is provisioned; the
+    // ingest route fails closed (503) while it is unset.
+    TCMS_INGEST_SECRET: z.string().min(16).optional(),
+    TCMS_INGEST_SECRET_PREVIOUS: z.string().min(16).optional(),
   },
   runtimeEnv: process.env,
 });
