@@ -7,6 +7,10 @@ import {
   parsePolicyDeadline,
   shouldGate,
 } from '@/features/auth/utils/password-policy';
+import {
+  getSafeRedirectPath,
+  RETURN_TO_HEADER,
+} from '@/features/auth/utils/redirect';
 import { decrypt } from '@/lib/session';
 
 const publicRoutes = [
@@ -81,7 +85,14 @@ export default async function proxy(req: NextRequest) {
   const hasSession = Boolean(session);
 
   if (!isPublicRoute && !hasSession) {
-    return NextResponse.redirect(new URL('/login', req.nextUrl));
+    const loginUrl = new URL('/login', req.nextUrl);
+    const returnTo = getSafeRedirectPath(`${path}${req.nextUrl.search}`);
+
+    if (returnTo) {
+      loginUrl.searchParams.set('next', returnTo);
+    }
+
+    return NextResponse.redirect(loginUrl);
   }
 
   if (isPublicRoute && hasSession) {
@@ -111,7 +122,11 @@ export default async function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL('/change-password', req.nextUrl));
   }
 
-  return NextResponse.next();
+  // Always overwritten, so a client cannot supply its own value.
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set(RETURN_TO_HEADER, `${path}${req.nextUrl.search}`);
+
+  return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
 export const config = {

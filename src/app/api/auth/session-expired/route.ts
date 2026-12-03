@@ -1,5 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
+import { getSafeRedirectPath } from '@/features/auth/utils/redirect';
+
 /**
  * Clears a session cookie that no longer maps to a live session row, then
  * sends the user to sign in again.
@@ -12,7 +14,16 @@ import { type NextRequest, NextResponse } from 'next/server';
  * Dropping the cookie here breaks that loop.
  */
 export async function GET(request: NextRequest) {
-  const response = NextResponse.redirect(new URL('/login', request.nextUrl));
+  const loginUrl = new URL('/login', request.nextUrl);
+  const returnTo = getSafeRedirectPath(
+    request.nextUrl.searchParams.get('next') ?? undefined
+  );
+
+  if (returnTo) {
+    loginUrl.searchParams.set('next', returnTo);
+  }
+
+  const response = NextResponse.redirect(loginUrl);
 
   response.cookies.delete('session');
 
