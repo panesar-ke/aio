@@ -1,4 +1,6 @@
 import 'server-only';
+import type { Route } from 'next';
+
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { jwtVerify, SignJWT } from 'jose';
 import { cookies, headers } from 'next/headers';
@@ -10,6 +12,10 @@ import type { SessionPayload } from '@/types/index.types';
 import db from '@/drizzle/db';
 import { sessions } from '@/drizzle/schema';
 import { env } from '@/env/server';
+import {
+  getSafeRedirectPath,
+  RETURN_TO_HEADER,
+} from '@/features/auth/utils/redirect';
 import { UnauthorizedError } from '@/lib/permissions/errors';
 
 const secretKey = env.SESSION_SECRET;
@@ -196,6 +202,19 @@ export const getCurrentUserOrNull = cache(async () => {
   return { ...user, email: user.email as string, session };
 });
 
+// Not /login directly: a revoked cookie still satisfies the proxy, which
+// bounces /login to /dashboard and lands back on a page that rejects it. The
+// route drops the cookie first, then sends them on.
+export async function redirectToSessionExpired(): Promise<never> {
+  const requestHeaders = await headers();
+  const returnTo = getSafeRedirectPath(
+    requestHeaders.get(RETURN_TO_HEADER) ?? undefined,
+  );
+  const query = returnTo ? `?${new URLSearchParams({ next: returnTo })}` : '';
+
+  return redirect(`/api/auth/session-expired${query}` as Route);
+}
+
 type GetCurrentUserMode = 'page' | 'action' | 'api';
 
 export const getCurrentUser = cache(
@@ -205,10 +224,7 @@ export const getCurrentUser = cache(
       if (mode === 'action' || mode === 'api') {
         throw new UnauthorizedError();
       }
-      // Not /login directly: a revoked cookie still satisfies the proxy, which
-      // bounces /login to /dashboard and lands back here in a loop. The route
-      // drops the cookie first, then sends them on.
-      return redirect('/api/auth/session-expired');
+      return redirectToSessionExpired();
     }
 
     return user;

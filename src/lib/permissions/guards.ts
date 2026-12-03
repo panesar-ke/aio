@@ -5,7 +5,10 @@ import type { User } from '@/types/index.types';
 
 import { ForbiddenError, UnauthorizedError } from '@/lib/permissions/errors';
 import { getCurrentUserPermissions } from '@/lib/permissions/service';
-import { getCurrentUserOrNull } from '@/lib/session';
+import {
+  getCurrentUserOrNull,
+  redirectToSessionExpired,
+} from '@/lib/session';
 
 type GuardMode = 'action' | 'api' | 'page';
 
@@ -28,7 +31,7 @@ async function getAuthenticatedUser(
       throw new UnauthorizedError();
     }
 
-    redirect('/login');
+    return redirectToSessionExpired();
   }
 
   return {

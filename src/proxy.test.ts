@@ -33,6 +33,7 @@ function createRequest(pathname: string, session?: string) {
   const nextUrl = new URL(`https://example.com${pathname}`);
 
   return {
+    headers: new Headers(),
     cookies: {
       get: vi.fn((name: string) =>
         name === "session" && session ? { value: session } : undefined
@@ -122,6 +123,41 @@ describe('proxy session handling', () => {
 
     expect(redirectMock).toHaveBeenCalled();
     expect(result).toBe('redirect');
+  });
+
+  test('preserves the requested path and query for login', async () => {
+    redirectMock.mockReturnValue('redirect');
+
+    const result = await proxy(
+      createRequest('/human-resources/leave-applications?status=pending') as never
+    );
+
+    expect(redirectMock).toHaveBeenCalledWith(
+      new URL(
+        'https://example.com/login?next=%2Fhuman-resources%2Fleave-applications%3Fstatus%3Dpending'
+      )
+    );
+    expect(result).toBe('redirect');
+  });
+
+  test.each(['/', '/api/reports/export'])(
+    'does not ask login to return to %s',
+    async pathname => {
+      await proxy(createRequest(pathname) as never);
+
+      expect(redirectMock).toHaveBeenCalledWith(
+        new URL('https://example.com/login')
+      );
+    }
+  );
+
+  test('passes the requested path on to server code', async () => {
+    decryptMock.mockResolvedValue({ sessionId: 's1', userId: 'u1' });
+
+    await proxy(createRequest('/store/grns?page=2', 'cookie') as never);
+
+    const { headers } = nextMock.mock.calls[0][0].request;
+    expect(headers.get('x-return-to')).toBe('/store/grns?page=2');
   });
 
   test('does not treat a lookalike prefix as public', async () => {

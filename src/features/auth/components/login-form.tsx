@@ -12,6 +12,7 @@ import { FieldGroup } from '@/components/ui/field';
 import { LoadingSwap } from '@/components/ui/loading-swap';
 import { loginAction } from '@/features/auth/actions/auth';
 import { loginSchema } from '@/features/auth/actions/schema';
+import { getPostLoginRedirect } from '@/features/auth/utils/redirect';
 import { useAppForm } from '@/lib/form';
 import { handleSubmitFeedback } from '@/lib/form-submit-feedback';
 
@@ -34,12 +35,13 @@ export function LoginForm() {
         fallbackMessage: 'Failed to sign in. Please try again.',
         onSuccess: (destination) => {
           form.reset();
-          const safeDestination =
-            destination &&
-            destination.startsWith('/') &&
-            !destination.startsWith('//')
-              ? destination
-              : '/dashboard';
+          // Read at submit time: useSearchParams() would need a Suspense
+          // boundary and a second copy of the form as its fallback.
+          const next = new URLSearchParams(window.location.search).get('next');
+          const safeDestination = getPostLoginRedirect(
+            next ?? undefined,
+            destination
+          );
           router.push(safeDestination as Route);
         },
       });
