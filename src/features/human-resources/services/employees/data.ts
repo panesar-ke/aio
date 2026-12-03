@@ -15,6 +15,7 @@ import {
   employeeTerminations,
   leaveApplications,
 } from '@/drizzle/schema';
+import { orderByEmployeeName } from '@/features/human-resources/services/employees/name-order';
 import {
   deriveDisplayStatus,
   type EmployeeRow,
@@ -88,7 +89,7 @@ export async function getEmployees(): Promise<{
       .innerJoin(departments, eq(employees.department, departments.id))
       .innerJoin(designations, eq(employees.designation, designations.id))
       .where(eq(employees.isDeleted, false))
-      .orderBy(asc(employees.otherNames), asc(employees.surname)),
+      .orderBy(...orderByEmployeeName()),
     getOnLeaveIds(today),
   ]);
 
@@ -171,7 +172,7 @@ function exportQuery(ids: Array<number>) {
     .innerJoin(designations, eq(employees.designation, designations.id))
     .leftJoin(od, eq(od.employeeId, employees.id))
     .where(and(eq(employees.isDeleted, false), inArray(employees.id, ids)))
-    .orderBy(asc(employees.otherNames), asc(employees.surname));
+    .orderBy(...orderByEmployeeName());
 }
 
 /** A single employee's full record. Sensitive fields are only selected when allowed. */
