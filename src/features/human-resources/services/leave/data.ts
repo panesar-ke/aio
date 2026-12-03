@@ -21,6 +21,7 @@ import {
   leaveTypes,
   users,
 } from '@/drizzle/schema';
+import { orderByEmployeeName } from '@/features/human-resources/services/employees/name-order';
 import { type LeaveHistoryRow } from '@/features/human-resources/utils/leave/balance';
 import { type LeaveDateRange } from '@/features/human-resources/utils/leave/date-range';
 import { wasHalfDay } from '@/features/human-resources/utils/leave/days';
@@ -76,7 +77,7 @@ export async function getLeaveFilterEmployees() {
     .where(
       or(eq(employees.isDeleted, false), inArray(employees.id, withLeave)),
     )
-    .orderBy(asc(employees.otherNames), asc(employees.surname));
+    .orderBy(...orderByEmployeeName());
 
   return people.map((p) => ({
     id: p.id,
@@ -192,7 +193,7 @@ export async function getLeaveFormOptions(currentEmployeeId?: number) {
           ? eligible
           : or(eligible, eq(employees.id, currentEmployeeId)),
       )
-      .orderBy(asc(employees.otherNames), asc(employees.surname)),
+      .orderBy(...orderByEmployeeName()),
     getLeaveTypes(),
   ]);
 
